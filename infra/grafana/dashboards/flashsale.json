@@ -1,0 +1,25 @@
+﻿{
+  "uid": "flashsale",
+  "title": "Flash Sale Engine",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "time": {"from": "now-15m", "to": "now"},
+  "panels": [
+    {"id": 1, "type": "timeseries", "title": "RPS by route", "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8}, "targets": [{"expr": "sum by (route)(rate(http_request_duration_seconds_count[30s]))", "legendFormat": "{{route}}"}]},
+    {"id": 2, "type": "timeseries", "title": "Reservation latency p50/p95/p99", "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8}, "targets": [
+      {"expr": "histogram_quantile(0.50, sum by (le)(rate(http_request_duration_seconds_bucket{route=\"/api/v1/reservations\"}[30s])))", "legendFormat": "p50"},
+      {"expr": "histogram_quantile(0.95, sum by (le)(rate(http_request_duration_seconds_bucket{route=\"/api/v1/reservations\"}[30s])))", "legendFormat": "p95"},
+      {"expr": "histogram_quantile(0.99, sum by (le)(rate(http_request_duration_seconds_bucket{route=\"/api/v1/reservations\"}[30s])))", "legendFormat": "p99"}
+    ]},
+    {"id": 3, "type": "timeseries", "title": "Reservations by outcome", "gridPos": {"x": 0, "y": 8, "w": 8, "h": 7}, "targets": [{"expr": "sum by (outcome)(rate(reservations_total[30s]))", "legendFormat": "{{outcome}}"}]},
+    {"id": 4, "type": "timeseries", "title": "Checkout by outcome", "gridPos": {"x": 8, "y": 8, "w": 8, "h": 7}, "targets": [{"expr": "sum by (outcome)(rate(checkout_total[30s]))", "legendFormat": "{{outcome}}"}]},
+    {"id": 5, "type": "timeseries", "title": "Rate limited", "gridPos": {"x": 16, "y": 8, "w": 8, "h": 7}, "targets": [{"expr": "rate(ratelimited_total[30s])"}]},
+    {"id": 6, "type": "timeseries", "title": "Postgres acquired connections", "gridPos": {"x": 0, "y": 15, "w": 6, "h": 7}, "targets": [{"expr": "pgxpool_acquired_conns"}]},
+    {"id": 7, "type": "timeseries", "title": "Postgres idle connections", "gridPos": {"x": 6, "y": 15, "w": 6, "h": 7}, "targets": [{"expr": "pgxpool_idle_conns"}]},
+    {"id": 8, "type": "timeseries", "title": "Empty pool acquires", "gridPos": {"x": 12, "y": 15, "w": 6, "h": 7}, "targets": [{"expr": "rate(pgxpool_empty_acquire_total[30s])"}]},
+    {"id": 9, "type": "timeseries", "title": "Redis pool connections", "gridPos": {"x": 18, "y": 15, "w": 6, "h": 7}, "targets": [{"expr": "redis_pool_total_conns"}]},
+    {"id": 10, "type": "timeseries", "title": "Inventory available", "gridPos": {"x": 0, "y": 22, "w": 12, "h": 7}, "targets": [{"expr": "inventory_available", "legendFormat": "{{product_id}}"}]},
+    {"id": 11, "type": "timeseries", "title": "Inventory drift", "gridPos": {"x": 12, "y": 22, "w": 12, "h": 7}, "targets": [{"expr": "inventory_drift", "legendFormat": "{{product_id}}"}]}
+  ]
+}

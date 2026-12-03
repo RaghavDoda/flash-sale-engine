@@ -1,0 +1,150 @@
+version: "3"
+
+# On Windows with Docker only inside WSL, Go/k6 run inside WSL (the Windows->WSL localhost relay
+# caps throughput below 1k ops/s). With native Docker everything runs directly.
+vars:
+  DOCKER:
+    sh: docker version >/dev/null 2>&1 && echo docker || echo "wsl docker"
+  WSL:
+    sh: '[ "{{.DOCKER}}" = "wsl docker" ] && echo true || echo false'
+  WSL_ROOT:
+    sh: '[ "{{.WSL}}" = "true" ] && wsl wslpath -u "{{.ROOT_DIR}}" || echo "{{.ROOT_DIR}}"'
+  RUN: '{{if eq .WSL "true"}}wsl bash {{.WSL_ROOT}}/scripts/wsl-env.sh{{end}}'
+  COMPOSE: '{{.DOCKER}} compose -f infra/docker-compose.yml'
+  K6: '{{.DOCKER}} run --rm -i --network host -v {{.WSL_ROOT}}:/w -w /w grafana/k6'
+  NPM: '{{if eq OS "windows"}}npm.cmd{{else}}npm{{end}}'
+  API: '{{.API | default "http://localhost:8080"}}'
+  ADMIN_TOKEN: '{{.ADMIN_TOKEN | default "dev-admin-token"}}'
+  SKU: '{{.SKU | default "FLASH-001"}}'
+
+tasks:
+  up:
+    desc: Start Postgres, Redis, Toxiproxy, Prometheus (:9090) and Grafana (:3001)
+    cmds:
+      - '{{.COMPOSE}} up -d --wait postgres redis toxiproxy prometheus grafana'
+  up:app:
+    desc: Start infra plus the containerized API (:8080) and web (:3000)
+    cmds:
+      - '{{.COMPOSE}} --profile app up -d --build'
+  up:scale:
+    desc: Start infra plus 3 API replicas behind nginx (:8090)
+    cmds:
+      - '{{.COMPOSE}} --profile scale up -d --build'
+  down:
+    desc: Stop all containers (keeps data)
+    cmds:
+      - '{{.COMPOSE}} --profile app --profile scale down'
+  down:wipe:
+    desc: Stop all containers and delete Postgres/Redis volumes
+    cmds:
+      - '{{.COMPOSE}} --profile app --profile scale down -v'
+  logs:
+    desc: Follow infrastructure logs
+    cmds:
+      - '{{.COMPOSE}} logs -f --tail=100'
+
+  dev:
+    desc: Run the Go API on :8080 (inside WSL when Docker is WSL-only)
+    dir: backend
+    cmds:
+      - '{{.RUN}} go run ./cmd/api'
+  dev:web:
+    desc: Run the Next.js frontend on :3000
+    dir: frontend
+    cmds:
+      - '{{.NPM}} run dev'
+
+  test:
+    desc: Backend unit tests
+    dir: backend
+    cmds:
+      - '{{.RUN}} go test ./...'
+  test:race:
+    desc: Backend unit + integration tests with the race detector (in a golang container)
+    cmds:
+      - '{{.DOCKER}} run --rm --network host -v {{.WSL_ROOT}}/backend:/src -w /src golang:1.26 go test -race -tags integration -count=1 ./...'
+  test:integration:
+    desc: Integration tests against local Postgres/Redis (5k-goroutine oversell, races, exactly-once, recovery)
+    dir: backend
+    cmds:
+      - '{{.RUN}} go test -tags integration -count=1 ./...'
+  test:web:
+    desc: Frontend lint + production build
+    dir: frontend
+    cmds:
+      - '{{.NPM}} run lint'
+      - '{{.NPM}} run build'
+
+  loadtest:spike:
+    desc: 'k6 thundering herd on /reservations (VUS, USERS, STOCK vars)'
+    cmds:
+      - '{{.K6}} run -e VUS={{.VUS | default "1000"}} -e USERS={{.USERS | default "5000"}} -e STOCK={{.STOCK | default "100"}} loadtest/k6/reserve_spike.js'
+  loadtest:rate:
+    desc: 'Latency SLO under a ramping arrival-rate spike (RATE req/s, default 5000)'
+    cmds:
+      - '{{.K6}} run -e RATE={{.RATE | default "5000"}} -e STOCK={{.STOCK | default "100"}} loadtest/k6/reserve_rate.js'
+  loadtest:retry:
+    cmds: ['{{.K6}} run loadtest/k6/reserve_retry.js']
+  loadtest:double-click:
+    cmds: ['{{.K6}} run loadtest/k6/checkout_double_click.js']
+  loadtest:chaos:
+    cmds: ['{{.K6}} run loadtest/k6/checkout_chaos.js']
+  loadtest:expiry:
+    desc: Requires the API started with HOLD_TTL_SECONDS=30
+    cmds: ['{{.K6}} run loadtest/k6/expiry.js']
+  loadtest:soak:
+    cmds: ['{{.K6}} run -e RATE={{.RATE | default "1000"}} -e DURATION={{.DURATION | default "1m"}} loadtest/k6/soak.js']
+
+  bench:
+    desc: Benchmark matrix (API must be running) + Go benchmarks -> loadtest/results/REPORT.md
+    cmds:
+      - for: ['1000', '5000', '10000']
+        cmd: '{{.K6}} run -e VUS={{.ITEM}} -e USERS={{.ITEM}}0 -e STOCK=100 loadtest/k6/reserve_spike.js'
+        ignore_error: true
+      - for: ['2000', '5000', '8000']
+        cmd: '{{.K6}} run -e RATE={{.ITEM}} -e STOCK=100 loadtest/k6/reserve_rate.js'
+        ignore_error: true
+      - cmd: '{{.K6}} run -e RATE=1000 -e DURATION=1m loadtest/k6/soak.js'
+        ignore_error: true
+      - task: bench:go
+      - task: report
+  bench:go:
+    dir: backend
+    cmds:
+      - '{{.RUN}} go test -tags integration -run xxx -bench . -benchtime 3s ./...'
+  report:
+    desc: Regenerate loadtest/results/REPORT.md from k6 summaries
+    dir: tools/benchreport
+    cmds:
+      - '{{.RUN}} go run . -dir ../../loadtest/results -out ../../loadtest/results/REPORT.md'
+
+  drill:redis-down:
+    desc: Redis outage (503 fail-closed) + FLUSHALL rebuild from Postgres
+    cmds: ['{{if eq .WSL "true"}}wsl {{end}}bash loadtest/drills/redis-down.sh']
+  drill:pg-latency:
+    desc: +200ms Postgres latency via Toxiproxy under a spike
+    cmds: ['{{if eq .WSL "true"}}wsl {{end}}bash loadtest/drills/pg-latency.sh']
+  drill:api-crash:
+    desc: SIGKILL the API mid-checkout; recovery must settle every payment exactly once
+    cmds: ['{{if eq .WSL "true"}}wsl {{end}}bash loadtest/drills/api-crash.sh']
+  drills:
+    desc: Run all failure drills (stop any API on :8080 first)
+    cmds:
+      - task: drill:redis-down
+      - task: drill:pg-latency
+      - task: drill:api-crash
+
+  reset:
+    desc: Reset a sale (SKU, STOCK)
+    cmds:
+      - |
+        curl -sS -X POST {{.API}}/api/v1/admin/sale/reset -H "Authorization: Bearer {{.ADMIN_TOKEN}}" -H "Content-Type: application/json" -d '{"sku":"{{.SKU}}","stock":{{.STOCK | default "100"}}}'
+  verify:
+    desc: Invariant report for a sale (SKU)
+    cmds:
+      - |
+        curl -sS "{{.API}}/api/v1/admin/sale/verify?sku={{.SKU}}" -H "Authorization: Bearer {{.ADMIN_TOKEN}}"
+  tunnel:
+    desc: Public HTTPS URL for the local API via a free Cloudflare quick tunnel (demo only)
+    cmds:
+      - cloudflared tunnel --url {{.API}}

@@ -1,0 +1,19 @@
+﻿global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+# WSL NAT mode cannot reach a Windows-native API from containers. Use the app
+# profile or run the API inside WSL for Prometheus scraping, or set
+# networkingMode=mirrored in %USERPROFILE%\\.wslconfig.
+scrape_configs:
+  - job_name: native
+    static_configs:
+      - targets: ["host.docker.internal:8080"]
+  - job_name: app
+    static_configs:
+      - targets: ["api:8080"]
+  - job_name: scale
+    dns_sd_configs:
+      - names: ["api-scale"]
+        type: A
+        port: 8080

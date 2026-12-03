@@ -1,0 +1,13 @@
+{
+  "data": {
+    "metrics": {
+      "http_reqs": {"values": {"count": 100, "rate": 10}},
+      "http_req_duration": {"values": {"med": 10, "p(95)": 20, "p(99)": 30}},
+      "reservations_rate_limited": {"values": {"count": 5}},
+      "reserve_latency_server": {"values": {"p(95)": 4, "p(99)": 8}, "thresholds": {"p(95)<50": {"ok": true}}}
+    },
+    "options": {"scenarios": {"spike": {"vus": 20, "iterations": 100}}},
+    "root_group": {"checks": {"status": {"passes": 95, "fails": 5}}},
+    "state": {"testRunDurationMs": 10000}
+  }
+}
