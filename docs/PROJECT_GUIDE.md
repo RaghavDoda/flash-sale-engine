@@ -7,6 +7,7 @@
 > - Sections 19–22: configuration, API, developer workflow, limits and roadmap
 > - Section 23: interview question bank with crisp answers
 > - Sections 24–25: numbers cheat sheet to memorize, glossary
+> - Start here for the narrative version: [INTERVIEW_STORY.md](INTERVIEW_STORY.md)
 
 ---
 

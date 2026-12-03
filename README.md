@@ -130,7 +130,7 @@ loadtest/   k6 scenarios (rate SLO, herd, retry, double-click, chaos, expiry, so
 infra/      docker-compose (postgres, redis, toxiproxy, prometheus, grafana; profiles app/scale), nginx, dashboards
 tools/      benchreport (k6 JSON -> REPORT.md)
 scripts/    wsl-env.sh (runs Go inside WSL against container IPs)
-docs/       API.md (full contract), PROJECT_GUIDE.md (end-to-end developer & interview guide)
+docs/       API.md (full contract), PROJECT_GUIDE.md (end-to-end developer & interview guide), INTERVIEW_STORY.md (problem → solution walkthrough)
 Taskfile.yml
 ```
 
